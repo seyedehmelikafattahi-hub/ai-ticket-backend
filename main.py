@@ -19,7 +19,6 @@ app = FastAPI(title="AI Ticket Manager")
 
 DATABASE_URL = os.environ["DATABASE_URL"]
 API_TOKEN = os.environ["API_TOKEN"]
-
 ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "")
 SESSION_SECRET = os.getenv("SESSION_SECRET", "")
 N8N_WEBHOOK_URL = os.getenv("N8N_WEBHOOK_URL", "")
@@ -37,7 +36,10 @@ TEAM_NAMES = {
     "logistics": {"en": "Logistics", "fa": "لجستیک و ارسال"},
     "technical": {"en": "Technical", "fa": "پشتیبانی فنی"},
     "sales": {"en": "Sales", "fa": "فروش"},
-    "general_support": {"en": "General Support", "fa": "پشتیبانی عمومی"}
+    "general_support": {
+        "en": "General Support",
+        "fa": "پشتیبانی عمومی"
+    }
 }
 
 ALLOWED_TAXONOMY = {
@@ -159,6 +161,10 @@ def startup():
     create_database()
 
 
+# ==============================
+# Models
+# ==============================
+
 class Ticket(BaseModel):
     ticket_id: str
     customer_id: Optional[str] = None
@@ -178,6 +184,10 @@ class NewTicket(BaseModel):
     customer_id: Optional[str] = None
 
 
+# ==============================
+# Authentication
+# ==============================
+
 def verify_api_key(x_api_key: str = Header(...)):
     if not secrets.compare_digest(x_api_key, API_TOKEN):
         raise HTTPException(status_code=401, detail="Invalid API key")
@@ -188,6 +198,7 @@ def create_session():
         raise HTTPException(500, "SESSION_SECRET is not configured")
 
     payload = str(int(time.time()))
+
     signature = hmac.new(
         SESSION_SECRET.encode(),
         payload.encode(),
@@ -216,6 +227,7 @@ def valid_session(request: Request):
             return False
 
         created = int(payload)
+
         return 0 <= time.time() - created <= SESSION_MAX_AGE
 
     except (ValueError, TypeError):
@@ -227,6 +239,10 @@ def require_admin(request: Request):
         raise HTTPException(status_code=401, detail="Login required")
 
 
+# ==============================
+# Basic Routes
+# ==============================
+
 @app.get("/health")
 def health():
     return {"message": "AI Ticket Manager API is running"}
@@ -236,6 +252,10 @@ def health():
 def dashboard_page():
     return HTML_PAGE
 
+
+# ==============================
+# Login and Logout
+# ==============================
 
 @app.post("/api/login")
 def login(data: dict):
@@ -248,7 +268,10 @@ def login(data: dict):
     password = str(data.get("password", ""))
 
     if not hmac.compare_digest(password, ADMIN_PASSWORD):
-        raise HTTPException(status_code=401, detail="رمز عبور اشتباه است")
+        raise HTTPException(
+            status_code=401,
+            detail="رمز عبور اشتباه است"
+        )
 
     response = JSONResponse({"success": True})
 
@@ -272,6 +295,10 @@ def logout():
     return response
 
 
+# ==============================
+# Dashboard Tickets
+# ==============================
+
 @app.get("/api/tickets")
 def dashboard_tickets(_: None = Depends(require_admin)):
     with get_connection() as conn:
@@ -292,12 +319,45 @@ def dashboard_tickets(_: None = Depends(require_admin)):
         row["responsible_team_fa"] = team_names["fa"]
 
         row["responsible_subteam_en"] = get_subteam_display_name(subteam)
+
         row["responsible_subteam_fa"] = SUBTEAM_NAMES_FA.get(
             subteam, "نامشخص"
         )
 
     return rows
 
+
+# ==============================
+# DELETE TICKET
+# ==============================
+
+@app.delete("/api/tickets/{ticket_id}")
+def delete_ticket(
+    ticket_id: str,
+    _: None = Depends(require_admin)
+):
+    with get_connection() as conn:
+        result = conn.execute(
+            "DELETE FROM tickets WHERE ticket_id = %s",
+            (ticket_id,)
+        )
+
+        if result.rowcount == 0:
+            raise HTTPException(
+                status_code=404,
+                detail="Ticket not found"
+            )
+
+    return {
+        "success": True,
+        "message": "Ticket deleted successfully",
+        "ticket_id": ticket_id
+    }
+
+
+# ==============================
+# Submit Ticket to n8n
+# ==============================
 
 @app.post("/api/submit-ticket")
 def submit_ticket(
@@ -357,6 +417,10 @@ def submit_ticket(
         "workflow_result": workflow_result
     }
 
+
+# ==============================
+# Receive AI Classification from n8n
+# ==============================
 
 @app.post("/tickets")
 def create_ticket(
@@ -442,9 +506,14 @@ def get_tickets(_: None = Depends(verify_api_key)):
     return rows
 
 
+# ==============================
+# Dashboard HTML
+# ==============================
+
 HTML_PAGE = r"""
 <!DOCTYPE html>
 <html lang="fa" dir="rtl">
+
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -452,38 +521,170 @@ HTML_PAGE = r"""
 
 <style>
 *{box-sizing:border-box}
-body{margin:0;background:#f4f6fb;color:#20283b;font-family:Tahoma,Arial,sans-serif}
-header{background:#17233d;color:white;padding:22px 6%;display:flex;justify-content:space-between;align-items:center}
-header h2{margin:0;font-size:20px}
-main{max-width:1100px;margin:32px auto;padding:0 18px}
-.panel{background:white;border:1px solid #e6e9f0;border-radius:15px;padding:24px;margin-bottom:22px;box-shadow:0 5px 20px #17233d08}
+
+body{
+    margin:0;
+    background:#f4f6fb;
+    color:#20283b;
+    font-family:Tahoma,Arial,sans-serif
+}
+
+header{
+    background:#17233d;
+    color:white;
+    padding:22px 6%;
+    display:flex;
+    justify-content:space-between;
+    align-items:center
+}
+
+header h2{
+    margin:0;
+    font-size:20px
+}
+
+main{
+    max-width:1100px;
+    margin:32px auto;
+    padding:0 18px
+}
+
+.panel{
+    background:white;
+    border:1px solid #e6e9f0;
+    border-radius:15px;
+    padding:24px;
+    margin-bottom:22px;
+    box-shadow:0 5px 20px #17233d08
+}
+
 h3{margin-top:0}
-input,textarea{width:100%;padding:13px;border:1px solid #dce1eb;border-radius:9px;margin:8px 0 15px;font:inherit}
-textarea{min-height:110px;resize:vertical}
-button{border:0;border-radius:9px;padding:12px 20px;background:#425be8;color:white;font:inherit;cursor:pointer}
+
+input,textarea{
+    width:100%;
+    padding:13px;
+    border:1px solid #dce1eb;
+    border-radius:9px;
+    margin:8px 0 15px;
+    font:inherit
+}
+
+textarea{
+    min-height:110px;
+    resize:vertical
+}
+
+button{
+    border:0;
+    border-radius:9px;
+    padding:12px 20px;
+    background:#425be8;
+    color:white;
+    font:inherit;
+    cursor:pointer
+}
+
 button:hover{opacity:.9}
-button:disabled{opacity:.6;cursor:wait}
+
+button:disabled{
+    opacity:.6;
+    cursor:wait
+}
+
 .secondary{background:#64748b}
+
+.delete-button{
+    background:#dc3545;
+    padding:8px 12px;
+    white-space:nowrap
+}
+
 .hidden{display:none!important}
-.muted{color:#7b8498;font-size:13px}
-.message{margin:12px 0;color:#b42318}
-.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
-.stat{background:#f5f7ff;padding:18px;border-radius:12px}
-.stat strong{display:block;font-size:25px;margin-top:8px}
-table{width:100%;border-collapse:collapse;min-width:800px}
-th,td{text-align:right;padding:13px;border-bottom:1px solid #edf0f5;font-size:14px;vertical-align:top}
-th{color:#68738a;background:#fafbfe}
+
+.muted{
+    color:#7b8498;
+    font-size:13px
+}
+
+.message{
+    margin:12px 0;
+    color:#b42318
+}
+
+.stats{
+    display:grid;
+    grid-template-columns:repeat(3,1fr);
+    gap:14px
+}
+
+.stat{
+    background:#f5f7ff;
+    padding:18px;
+    border-radius:12px
+}
+
+.stat strong{
+    display:block;
+    font-size:25px;
+    margin-top:8px
+}
+
+table{
+    width:100%;
+    border-collapse:collapse;
+    min-width:900px
+}
+
+th,td{
+    text-align:right;
+    padding:13px;
+    border-bottom:1px solid #edf0f5;
+    font-size:14px;
+    vertical-align:top
+}
+
+th{
+    color:#68738a;
+    background:#fafbfe
+}
+
 .table-wrap{overflow-x:auto}
-.tag{display:inline-block;background:#eef2ff;color:#3448b5;padding:5px 9px;border-radius:20px;font-size:12px}
-.tag.high{background:#fff0ed;color:#b93825}
-.tag.medium{background:#fff7df;color:#946200}
-.tag.urgent{background:#b42318;color:white}
-.ticket-detail{white-space:pre-wrap;line-height:1.9;max-width:360px}
+
+.tag{
+    display:inline-block;
+    background:#eef2ff;
+    color:#3448b5;
+    padding:5px 9px;
+    border-radius:20px;
+    font-size:12px
+}
+
+.tag.high{
+    background:#fff0ed;
+    color:#b93825
+}
+
+.tag.medium{
+    background:#fff7df;
+    color:#946200
+}
+
+.tag.urgent{
+    background:#b42318;
+    color:white
+}
+
+.ticket-detail{
+    white-space:pre-wrap;
+    line-height:1.9;
+    max-width:360px
+}
+
 @media(max-width:650px){
-.stats{grid-template-columns:1fr}
-header{padding:18px}
-main{margin:18px auto}
-.panel{padding:17px}
+    .stats{grid-template-columns:1fr}
+    header{padding:18px}
+    main{margin:18px auto}
+    .panel{padding:17px}
 }
 </style>
 </head>
@@ -491,106 +692,152 @@ main{margin:18px auto}
 <body>
 
 <header>
-<h2>مدیریت تیکت هوشمند</h2>
-<button id="logout" class="secondary hidden" onclick="logout()">خروج</button>
+    <h2>مدیریت تیکت هوشمند</h2>
+    <button id="logout" class="secondary hidden" onclick="logout()">
+        خروج
+    </button>
 </header>
 
 <main>
 
 <section id="loginPanel" class="panel">
-<h3>ورود مدیر</h3>
-<p class="muted">برای مشاهده و مدیریت تیکت‌ها وارد شوید.</p>
 
-<form id="loginForm">
-<label>رمز عبور مدیر</label>
-<input id="password" type="password" required autocomplete="current-password">
-<button type="submit">ورود به داشبورد</button>
-</form>
+    <h3>ورود مدیر</h3>
 
-<div id="loginError" class="message"></div>
+    <p class="muted">
+        برای مشاهده و مدیریت تیکت‌ها وارد شوید.
+    </p>
+
+    <form id="loginForm">
+
+        <label>رمز عبور مدیر</label>
+
+        <input
+            id="password"
+            type="password"
+            required
+            autocomplete="current-password"
+        >
+
+        <button type="submit">ورود به داشبورد</button>
+
+    </form>
+
+    <div id="loginError" class="message"></div>
+
 </section>
 
 
 <section id="dashboard" class="hidden">
 
-<div class="panel">
-<h3>نمای کلی</h3>
+    <div class="panel">
 
-<div class="stats">
-<div class="stat">
-تعداد کل تیکت‌ها
-<strong id="total">۰</strong>
-</div>
+        <h3>نمای کلی</h3>
 
-<div class="stat">
-اولویت بالا و فوری
-<strong id="high">۰</strong>
-</div>
+        <div class="stats">
 
-<div class="stat">
-نیازمند بررسی انسانی
-<strong id="review">۰</strong>
-</div>
-</div>
-</div>
+            <div class="stat">
+                تعداد کل تیکت‌ها
+                <strong id="total">۰</strong>
+            </div>
 
+            <div class="stat">
+                اولویت بالا و فوری
+                <strong id="high">۰</strong>
+            </div>
 
-<div class="panel">
-<h3>ثبت تیکت جدید</h3>
+            <div class="stat">
+                نیازمند بررسی انسانی
+                <strong id="review">۰</strong>
+            </div>
 
-<form id="ticketForm">
+        </div>
 
-<label>شناسه مشتری</label>
-<input id="customer" placeholder="مثلاً C-1001">
-
-<label>موضوع</label>
-<input id="subject" required placeholder="موضوع درخواست مشتری">
-
-<label>متن پیام</label>
-<textarea id="message" required placeholder="پیام مشتری را بنویسید..."></textarea>
-
-<button type="submit" id="submitButton">
-ثبت و تحلیل با هوش مصنوعی
-</button>
-
-</form>
-
-<div id="submitMessage" class="message"></div>
-</div>
+    </div>
 
 
-<div class="panel">
+    <div class="panel">
 
-<div style="display:flex;justify-content:space-between;align-items:center;gap:12px">
-<h3>تیکت‌ها</h3>
-<button class="secondary" onclick="loadTickets()">بروزرسانی</button>
-</div>
+        <h3>ثبت تیکت جدید</h3>
 
-<div class="table-wrap">
-<table>
+        <form id="ticketForm">
 
-<thead>
-<tr>
-<th>شناسه تیکت</th>
-<th>شناسه مشتری</th>
-<th>موضوع و پیام</th>
-<th>تیم و زیرتیم</th>
-<th>اولویت</th>
-<th>اطمینان AI</th>
-<th>بررسی انسانی</th>
-<th>پاسخ پیشنهادی</th>
-</tr>
-</thead>
+            <label>شناسه مشتری</label>
 
-<tbody id="ticketRows"></tbody>
+            <input id="customer" placeholder="مثلاً C-1001">
 
-</table>
-</div>
+            <label>موضوع</label>
 
-<div id="listMessage" class="muted"></div>
+            <input
+                id="subject"
+                required
+                placeholder="موضوع درخواست مشتری"
+            >
 
-</div>
+            <label>متن پیام</label>
+
+            <textarea
+                id="message"
+                required
+                placeholder="پیام مشتری را بنویسید..."
+            ></textarea>
+
+            <button type="submit" id="submitButton">
+                ثبت و تحلیل با هوش مصنوعی
+            </button>
+
+        </form>
+
+        <div id="submitMessage" class="message"></div>
+
+    </div>
+
+
+    <div class="panel">
+
+        <div style="
+            display:flex;
+            justify-content:space-between;
+            align-items:center;
+            gap:12px
+        ">
+            <h3>تیکت‌ها</h3>
+
+            <button class="secondary" onclick="loadTickets()">
+                بروزرسانی
+            </button>
+        </div>
+
+        <div class="table-wrap">
+
+            <table>
+
+                <thead>
+                    <tr>
+                        <th>شناسه تیکت</th>
+                        <th>شناسه مشتری</th>
+                        <th>موضوع و پیام</th>
+                        <th>تیم و زیرتیم</th>
+                        <th>اولویت</th>
+                        <th>اطمینان AI</th>
+                        <th>بررسی انسانی</th>
+                        <th>پاسخ پیشنهادی</th>
+                        <th>عملیات</th>
+                    </tr>
+                </thead>
+
+                <tbody id="ticketRows"></tbody>
+
+            </table>
+
+        </div>
+
+        <div id="listMessage" class="muted"></div>
+
+    </div>
+
 </section>
+
 </main>
 
 
@@ -598,193 +845,300 @@ main{margin:18px auto}
 
 const $ = id => document.getElementById(id);
 
+
 async function api(url, options={}) {
-  const response = await fetch(url, {
-    credentials: "same-origin",
-    ...options,
-    headers: {
-      "Content-Type":"application/json",
-      ...(options.headers||{})
+
+    const response = await fetch(url, {
+        credentials: "same-origin",
+        ...options,
+        headers: {
+            "Content-Type":"application/json",
+            ...(options.headers||{})
+        }
+    });
+
+    const data = await response.json().catch(()=>({}));
+
+    if (!response.ok) {
+        throw new Error(data.detail || "خطا در ارتباط با سرور");
     }
-  });
 
-  const data = await response.json().catch(()=>({}));
-
-  if (!response.ok) {
-    throw new Error(data.detail || "خطا در ارتباط با سرور");
-  }
-
-  return data;
+    return data;
 }
 
 
 function showDashboard(show) {
-  $("loginPanel").classList.toggle("hidden", show);
-  $("dashboard").classList.toggle("hidden", !show);
-  $("logout").classList.toggle("hidden", !show);
+
+    $("loginPanel").classList.toggle("hidden", show);
+    $("dashboard").classList.toggle("hidden", !show);
+    $("logout").classList.toggle("hidden", !show);
+
 }
 
 
 async function checkLogin() {
-  try {
-    await api("/api/tickets");
-    showDashboard(true);
-    await loadTickets();
-  } catch {
-    showDashboard(false);
-  }
+
+    try {
+
+        await api("/api/tickets");
+
+        showDashboard(true);
+
+        await loadTickets();
+
+    } catch {
+
+        showDashboard(false);
+
+    }
+
 }
 
 
 $("loginForm").addEventListener("submit", async e => {
-  e.preventDefault();
-  $("loginError").textContent = "";
 
-  try {
-    await api("/api/login", {
-      method:"POST",
-      body:JSON.stringify({
-        password:$("password").value
-      })
-    });
+    e.preventDefault();
 
-    $("password").value = "";
-    showDashboard(true);
-    await loadTickets();
+    $("loginError").textContent = "";
 
-  } catch(error) {
-    $("loginError").textContent = error.message;
-  }
+    try {
+
+        await api("/api/login", {
+            method:"POST",
+            body:JSON.stringify({
+                password:$("password").value
+            })
+        });
+
+        $("password").value = "";
+
+        showDashboard(true);
+
+        await loadTickets();
+
+    } catch(error) {
+
+        $("loginError").textContent = error.message;
+
+    }
+
 });
 
 
 async function logout() {
-  await api("/api/logout", {
-    method:"POST",
-    body:"{}"
-  });
 
-  showDashboard(false);
+    await api("/api/logout", {
+        method:"POST",
+        body:"{}"
+    });
+
+    showDashboard(false);
+
 }
 
 
 $("ticketForm").addEventListener("submit", async e => {
-  e.preventDefault();
 
-  const button = $("submitButton");
-  button.disabled = true;
-  button.textContent = "در حال تحلیل...";
+    e.preventDefault();
 
-  $("submitMessage").textContent = "";
+    const button = $("submitButton");
 
-  try {
-    const result = await api("/api/submit-ticket", {
-      method:"POST",
-      body:JSON.stringify({
-        customer_id:$("customer").value || null,
-        subject:$("subject").value,
-        message:$("message").value
-      })
-    });
+    button.disabled = true;
 
-    $("submitMessage").textContent =
-      "تیکت " + result.ticket_id + " با موفقیت ارسال شد.";
+    button.textContent = "در حال تحلیل...";
 
-    $("ticketForm").reset();
+    $("submitMessage").textContent = "";
 
-    await loadTickets();
+    try {
 
-  } catch(error) {
-    $("submitMessage").textContent = error.message;
+        const result = await api("/api/submit-ticket", {
+            method:"POST",
+            body:JSON.stringify({
+                customer_id:$("customer").value || null,
+                subject:$("subject").value,
+                message:$("message").value
+            })
+        });
 
-  } finally {
-    button.disabled = false;
-    button.textContent = "ثبت و تحلیل با هوش مصنوعی";
-  }
+        $("submitMessage").textContent =
+            "تیکت " + result.ticket_id + " با موفقیت ارسال شد.";
+
+        $("ticketForm").reset();
+
+        await loadTickets();
+
+    } catch(error) {
+
+        $("submitMessage").textContent = error.message;
+
+    } finally {
+
+        button.disabled = false;
+
+        button.textContent = "ثبت و تحلیل با هوش مصنوعی";
+
+    }
+
 });
 
 
 function esc(value) {
-  return String(value ?? "").replace(/[&<>"']/g, c => ({
-    "&":"&amp;",
-    "<":"&lt;",
-    ">":"&gt;",
-    '"':"&quot;",
-    "'":"&#39;"
-  })[c]);
+
+    return String(value ?? "").replace(/[&<>"']/g, c => ({
+        "&":"&amp;",
+        "<":"&lt;",
+        ">":"&gt;",
+        '"':"&quot;",
+        "'":"&#39;"
+    })[c]);
+
 }
 
 
+// ==============================
+// DELETE BUTTON ACTION
+// ==============================
+
+$("ticketRows").addEventListener("click", async event => {
+
+    const button = event.target.closest(".delete-button");
+
+    if (!button) return;
+
+    const ticketId = button.dataset.ticketId;
+
+    if (!confirm(`آیا از حذف تیکت ${ticketId} مطمئن هستید؟`)) {
+        return;
+    }
+
+    button.disabled = true;
+
+    try {
+
+        await api(
+            `/api/tickets/${encodeURIComponent(ticketId)}`,
+            {
+                method: "DELETE"
+            }
+        );
+
+        await loadTickets();
+
+    } catch(error) {
+
+        alert("خطا در حذف تیکت: " + error.message);
+
+        button.disabled = false;
+
+    }
+
+});
+
+
+// ==============================
+// Load Tickets
+// ==============================
+
 async function loadTickets() {
-  try {
-    const tickets = await api("/api/tickets");
 
-    $("total").textContent = tickets.length;
+    try {
 
-    $("high").textContent =
-      tickets.filter(t =>
-        t.priority === "high" || t.priority === "urgent"
-      ).length;
+        const tickets = await api("/api/tickets");
 
-    $("review").textContent =
-      tickets.filter(t=>t.requires_human_review).length;
+        $("total").textContent = tickets.length;
 
-    $("ticketRows").innerHTML = tickets.map(t => `
-      <tr>
-        <td>${esc(t.ticket_id)}</td>
+        $("high").textContent =
+            tickets.filter(t =>
+                t.priority === "high" || t.priority === "urgent"
+            ).length;
 
-        <td>${esc(t.customer_id || "-")}</td>
+        $("review").textContent =
+            tickets.filter(t => t.requires_human_review).length;
 
-        <td>
-          <strong>${esc(t.subject)}</strong>
-          <div class="ticket-detail">${esc(t.message)}</div>
-        </td>
 
-        <td>
-          <strong>${esc(t.responsible_team_en)}</strong>
-          <br>
-          <span class="muted">${esc(t.responsible_team_fa)}</span>
-          <br><br>
-          <strong>${esc(t.responsible_subteam_en)}</strong>
-          <br>
-          <span class="muted">${esc(t.responsible_subteam_fa)}</span>
-        </td>
+        $("ticketRows").innerHTML = tickets.map(t => `
 
-        <td>
-          <span class="tag ${
-            t.priority==="urgent"?"urgent":
-            t.priority==="high"?"high":
-            t.priority==="medium"?"medium":""
-          }">
-            ${esc(t.priority)}
-          </span>
-        </td>
+            <tr>
 
-        <td>${Math.round(Number(t.confidence_score||0)*100)}٪</td>
+                <td>${esc(t.ticket_id)}</td>
 
-        <td>${t.requires_human_review?"بله":"خیر"}</td>
+                <td>${esc(t.customer_id || "-")}</td>
 
-        <td>
-          <div class="ticket-detail">
-            ${esc(t.suggested_reply)}
-          </div>
-        </td>
+                <td>
+                    <strong>${esc(t.subject)}</strong>
+                    <div class="ticket-detail">
+                        ${esc(t.message)}
+                    </div>
+                </td>
 
-      </tr>
-    `).join("");
+                <td>
+                    <strong>${esc(t.responsible_team_en)}</strong>
+                    <br>
+                    <span class="muted">
+                        ${esc(t.responsible_team_fa)}
+                    </span>
+                    <br><br>
+                    <strong>${esc(t.responsible_subteam_en)}</strong>
+                    <br>
+                    <span class="muted">
+                        ${esc(t.responsible_subteam_fa)}
+                    </span>
+                </td>
 
-    $("listMessage").textContent =
-      tickets.length ? "" : "هنوز تیکتی ثبت نشده است.";
+                <td>
+                    <span class="tag ${
+                        t.priority==="urgent"?"urgent":
+                        t.priority==="high"?"high":
+                        t.priority==="medium"?"medium":""
+                    }">
+                        ${esc(t.priority)}
+                    </span>
+                </td>
 
-  } catch(error) {
-    $("listMessage").textContent = error.message;
-  }
+                <td>
+                    ${Math.round(Number(t.confidence_score||0)*100)}٪
+                </td>
+
+                <td>
+                    ${t.requires_human_review?"بله":"خیر"}
+                </td>
+
+                <td>
+                    <div class="ticket-detail">
+                        ${esc(t.suggested_reply)}
+                    </div>
+                </td>
+
+                <td>
+                    <button
+                        class="delete-button"
+                        data-ticket-id="${esc(t.ticket_id)}"
+                    >
+                        حذف
+                    </button>
+                </td>
+
+            </tr>
+
+        `).join("");
+
+
+        $("listMessage").textContent =
+            tickets.length ? "" : "هنوز تیکتی ثبت نشده است.";
+
+    } catch(error) {
+
+        $("listMessage").textContent = error.message;
+
+    }
+
 }
 
 
 checkLogin();
 
 </script>
+
 </body>
 </html>
 """
