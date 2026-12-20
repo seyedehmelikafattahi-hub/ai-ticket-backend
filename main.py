@@ -28,6 +28,110 @@ SESSION_COOKIE = "ticket_admin_session"
 SESSION_MAX_AGE = 12 * 60 * 60
 
 
+# ==============================
+# Fixed Team and Subteam Taxonomy
+# ==============================
+
+TEAM_NAMES = {
+    "finance": {"en": "Finance", "fa": "امور مالی"},
+    "logistics": {"en": "Logistics", "fa": "لجستیک و ارسال"},
+    "technical": {"en": "Technical", "fa": "پشتیبانی فنی"},
+    "sales": {"en": "Sales", "fa": "فروش"},
+    "general_support": {"en": "General Support", "fa": "پشتیبانی عمومی"}
+}
+
+ALLOWED_TAXONOMY = {
+    "finance": {
+        "charged_without_order", "duplicate_charge", "refund_request",
+        "refund_status", "payment_failed", "payment_method",
+        "invoice_receipt", "incorrect_charge", "promotional_credit",
+        "billing_other"
+    },
+    "logistics": {
+        "order_tracking", "delayed_delivery", "lost_shipment",
+        "damaged_delivery", "wrong_item_delivered", "incomplete_delivery",
+        "delivery_address", "delivery_reschedule", "failed_delivery",
+        "return_shipping"
+    },
+    "technical": {
+        "login_issue", "password_reset", "account_access",
+        "account_security", "website_error", "app_error",
+        "checkout_error", "cart_error", "technical_error"
+    },
+    "sales": {
+        "product_information", "product_availability", "pricing_question",
+        "discount_promotion", "duplicate_order", "order_cancellation",
+        "order_modification", "product_comparison",
+        "product_recommendation", "sales_other"
+    },
+    "general_support": {
+        "general_inquiry", "customer_complaint", "feedback_suggestion",
+        "return_request", "exchange_request", "warranty_issue",
+        "store_policy", "other"
+    }
+}
+
+SUBTEAM_NAMES_FA = {
+    "charged_without_order": "کسر وجه بدون ثبت سفارش",
+    "duplicate_charge": "پرداخت تکراری",
+    "refund_request": "درخواست بازپرداخت وجه",
+    "refund_status": "پیگیری وضعیت بازپرداخت",
+    "payment_failed": "پرداخت ناموفق",
+    "payment_method": "مشکلات روش پرداخت",
+    "invoice_receipt": "فاکتور و رسید پرداخت",
+    "incorrect_charge": "مبلغ اشتباه کسرشده",
+    "promotional_credit": "اعتبار و کیف پول",
+    "billing_other": "سایر مشکلات مالی",
+
+    "order_tracking": "پیگیری سفارش",
+    "delayed_delivery": "تأخیر در تحویل",
+    "lost_shipment": "مفقودشدن مرسوله",
+    "damaged_delivery": "کالای آسیب‌دیده هنگام تحویل",
+    "wrong_item_delivered": "دریافت کالای اشتباه",
+    "incomplete_delivery": "تحویل ناقص سفارش",
+    "delivery_address": "مشکلات آدرس تحویل",
+    "delivery_reschedule": "تغییر زمان تحویل",
+    "failed_delivery": "عدم موفقیت در تحویل",
+    "return_shipping": "ارسال کالای مرجوعی",
+
+    "login_issue": "مشکل ورود به حساب",
+    "password_reset": "بازیابی رمز عبور",
+    "account_access": "مشکلات دسترسی حساب",
+    "account_security": "امنیت حساب کاربری",
+    "website_error": "خطاهای وب‌سایت",
+    "app_error": "خطاهای اپلیکیشن",
+    "checkout_error": "خطا در فرایند پرداخت و ثبت سفارش",
+    "cart_error": "مشکلات سبد خرید",
+    "technical_error": "سایر خطاهای فنی",
+
+    "product_information": "اطلاعات محصولات",
+    "product_availability": "موجودی محصولات",
+    "pricing_question": "سؤالات مربوط به قیمت",
+    "discount_promotion": "تخفیف‌ها و پیشنهادهای ویژه",
+    "duplicate_order": "سفارش تکراری",
+    "order_cancellation": "لغو سفارش",
+    "order_modification": "تغییر سفارش",
+    "product_comparison": "مقایسه محصولات",
+    "product_recommendation": "پیشنهاد محصول",
+    "sales_other": "سایر درخواست‌های فروش",
+
+    "general_inquiry": "سؤال عمومی",
+    "customer_complaint": "شکایت مشتری",
+    "feedback_suggestion": "نظر و پیشنهاد",
+    "return_request": "درخواست مرجوعی کالا",
+    "exchange_request": "درخواست تعویض کالا",
+    "warranty_issue": "مشکلات گارانتی",
+    "store_policy": "قوانین و مقررات فروشگاه",
+    "other": "سایر موارد نامشخص"
+}
+
+ALLOWED_PRIORITIES = {"low", "medium", "high", "urgent"}
+
+
+def get_subteam_display_name(subteam):
+    return subteam.replace("_", " ").title()
+
+
 def get_connection():
     return psycopg.connect(DATABASE_URL, row_factory=dict_row)
 
@@ -175,6 +279,23 @@ def dashboard_tickets(_: None = Depends(require_admin)):
             "SELECT * FROM tickets ORDER BY ticket_id DESC"
         ).fetchall()
 
+    for row in rows:
+        team = row["responsible_team"]
+        subteam = row["responsible_subteam"]
+
+        team_names = TEAM_NAMES.get(team, {
+            "en": team,
+            "fa": "نامشخص"
+        })
+
+        row["responsible_team_en"] = team_names["en"]
+        row["responsible_team_fa"] = team_names["fa"]
+
+        row["responsible_subteam_en"] = get_subteam_display_name(subteam)
+        row["responsible_subteam_fa"] = SUBTEAM_NAMES_FA.get(
+            subteam, "نامشخص"
+        )
+
     return rows
 
 
@@ -200,10 +321,7 @@ def submit_ticket(
 
     request_data = urllib.request.Request(
         N8N_WEBHOOK_URL,
-        data=json.dumps(
-            payload,
-            ensure_ascii=False
-        ).encode("utf-8"),
+        data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
         headers={
             "Content-Type": "application/json; charset=utf-8"
         },
@@ -245,6 +363,36 @@ def create_ticket(
     ticket: Ticket,
     _: None = Depends(verify_api_key)
 ):
+    team = ticket.responsible_team
+    subteam = ticket.responsible_subteam
+
+    if team not in ALLOWED_TAXONOMY:
+        raise HTTPException(
+            status_code=422,
+            detail="Invalid responsible_team"
+        )
+
+    if subteam not in ALLOWED_TAXONOMY[team]:
+        raise HTTPException(
+            status_code=422,
+            detail="Invalid subteam for selected team"
+        )
+
+    if ticket.priority not in ALLOWED_PRIORITIES:
+        raise HTTPException(
+            status_code=422,
+            detail="Invalid priority"
+        )
+
+    if not 0 <= ticket.confidence_score <= 1:
+        raise HTTPException(
+            status_code=422,
+            detail="Confidence score must be between 0 and 1"
+        )
+
+    if ticket.confidence_score < 0.70:
+        ticket.requires_human_review = True
+
     with get_connection() as conn:
         conn.execute("""
             INSERT INTO tickets (
@@ -329,6 +477,7 @@ th{color:#68738a;background:#fafbfe}
 .tag{display:inline-block;background:#eef2ff;color:#3448b5;padding:5px 9px;border-radius:20px;font-size:12px}
 .tag.high{background:#fff0ed;color:#b93825}
 .tag.medium{background:#fff7df;color:#946200}
+.tag.urgent{background:#b42318;color:white}
 .ticket-detail{white-space:pre-wrap;line-height:1.9;max-width:360px}
 @media(max-width:650px){
 .stats{grid-template-columns:1fr}
@@ -374,7 +523,7 @@ main{margin:18px auto}
 </div>
 
 <div class="stat">
-اولویت بالا
+اولویت بالا و فوری
 <strong id="high">۰</strong>
 </div>
 
@@ -425,7 +574,7 @@ main{margin:18px auto}
 <th>شناسه تیکت</th>
 <th>شناسه مشتری</th>
 <th>موضوع و پیام</th>
-<th>تیم</th>
+<th>تیم و زیرتیم</th>
 <th>اولویت</th>
 <th>اطمینان AI</th>
 <th>بررسی انسانی</th>
@@ -573,7 +722,9 @@ async function loadTickets() {
     $("total").textContent = tickets.length;
 
     $("high").textContent =
-      tickets.filter(t=>t.priority==="high").length;
+      tickets.filter(t =>
+        t.priority === "high" || t.priority === "urgent"
+      ).length;
 
     $("review").textContent =
       tickets.filter(t=>t.requires_human_review).length;
@@ -590,13 +741,18 @@ async function loadTickets() {
         </td>
 
         <td>
-          ${esc(t.responsible_team)}
+          <strong>${esc(t.responsible_team_en)}</strong>
           <br>
-          <span class="muted">${esc(t.responsible_subteam)}</span>
+          <span class="muted">${esc(t.responsible_team_fa)}</span>
+          <br><br>
+          <strong>${esc(t.responsible_subteam_en)}</strong>
+          <br>
+          <span class="muted">${esc(t.responsible_subteam_fa)}</span>
         </td>
 
         <td>
           <span class="tag ${
+            t.priority==="urgent"?"urgent":
             t.priority==="high"?"high":
             t.priority==="medium"?"medium":""
           }">
